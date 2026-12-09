@@ -15,6 +15,12 @@ WoW-Installation, scannt `Interface/AddOns/`, berechnet für jedes Addon den
 kanonischen Tree-Hash und zeigt alles in einer sortier- und durchsuchbaren
 Liste. Self-Update (MVP-3) läuft End-to-End.
 
+Die App verwaltet den WoW-Ordner, in dem sie liegt (Walk-up vom eigenen
+Binary). Liegt sie woanders — etwa im Repo und wird per Skript gestartet —,
+nennt man den Ordner explizit: `tome-of-addons --wow ~/games/wow-1.12.1` oder
+`TOME_WOW_DIR=…`. Ein Symlink im WoW-Ordner reicht unter Linux nicht, weil der
+eigene Pfad aufgelöst wird (siehe E-46 in `docs/concept.md`).
+
 ## Stack
 
 - Tauri v2 (Rust-Backend, Vue 3 + Vite + TypeScript frontend)
@@ -165,7 +171,7 @@ tome-of-addons/                # Repo-Slug auf GitHub
 │   ├── src/addons.rs          # Scanner für Interface/AddOns + Hash-Cache
 │   ├── src/wtf.rs             # Charaktere + Aktiv-Zustand aus AddOns.txt
 │   ├── src/client.rs          # Läuft gerade ein WoW-Client?
-│   ├── src/wow.rs             # WoW-Root-Erkennung (Walk-up + Registry)
+│   ├── src/wow.rs             # WoW-Root-Erkennung (--wow, Walk-up + Registry)
 │   ├── src/exe.rs             # WoW.exe-Analyse (Version/Build)
 │   ├── src/relocate.rs        # Manager in WoW-Ordner verschieben
 │   ├── tauri.conf.json        # Updater-Endpoint + Pubkey

@@ -7,6 +7,7 @@
 //!
 //! Fund-Strategien (Kandidaten werden anschließend alle durch denselben
 //! Validator geprüft):
+//!   - Explizit: `--wow <dir>` bzw. `TOME_WOW_DIR` (Linux/Wine, Start per Skript).
 //!   - Walk-up vom eigenen Binary (Portable-im-WoW-Ordner-Fall).
 //!   - Windows-Registry (Manager liegt z. B. auf dem Desktop, WoW unter C:\games\WoW).
 
@@ -27,7 +28,7 @@ pub struct WowRoot {
     pub has_interface: bool,
     /// `Interface/AddOns/` vorhanden — kann bei frischer Installation fehlen.
     pub has_addons: bool,
-    /// Wie dieser Kandidat gefunden wurde: "walkup" | "registry".
+    /// Wie dieser Kandidat gefunden wurde: "arg" | "walkup" | "registry".
     pub method: String,
 }
 
@@ -223,9 +224,51 @@ fn build_detection(walkup: Option<WowRoot>, others: Vec<WowRoot>) -> Detection {
     }
 }
 
-/// Führt die Erkennung aus: Walk-up (autoritativ) + Registry (Vorschläge).
+/// Der explizit verlangte WoW-Root: `--wow <dir>` oder `--wow=<dir>` auf der
+/// Kommandozeile, sonst die Umgebungsvariable `TOME_WOW_DIR`. Die Kommandozeile
+/// gewinnt. Leere Werte zählen nicht.
+///
+/// Wozu: Unter Linux liefert `current_exe()` den aufgelösten Pfad — ein Symlink
+/// im WoW-Ordner auf das gebaute Binary führt den Walk-up daher an den
+/// Build-Ort, nicht in den WoW-Ordner. Wer den Manager außerhalb des WoW-Ordners
+/// liegen lässt (Repo, Paket) und per Skript startet, nennt den Root explizit.
+fn requested_root<I: IntoIterator<Item = String>>(args: I, env: Option<String>) -> Option<PathBuf> {
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let value = if arg == "--wow" {
+            args.next()
+        } else {
+            arg.strip_prefix("--wow=").map(str::to_string)
+        };
+        if let Some(v) = value.filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(v));
+        }
+    }
+    env.filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// Erkennung bei explizit verlangtem Root: er ist — wie sonst der Ort des
+/// Binaries — die Konfiguration und damit `managed`, sofern valide. Ein
+/// ungültiger Pfad fällt bewusst *nicht* auf den Walk-up zurück: verwaltet
+/// würde sonst still eine andere Installation als die genannte.
+fn detect_requested(dir: &Path, others: Vec<WowRoot>) -> Detection {
+    let root = inspect_root(dir, "arg");
+    if root.is_none() {
+        eprintln!(
+            "tome-of-addons: {} ist keine gültige WoW-1.12.1-Installation (--wow / TOME_WOW_DIR)",
+            dir.display()
+        );
+    }
+    build_detection(root, others)
+}
+
+/// Führt die Erkennung aus: explizit verlangter Root oder Walk-up (autoritativ)
+/// + Registry (Vorschläge).
 pub fn detect() -> Detection {
-    build_detection(detect_via_walkup(), detect_via_registry())
+    match requested_root(std::env::args().skip(1), std::env::var("TOME_WOW_DIR").ok()) {
+        Some(dir) => detect_requested(&dir, detect_via_registry()),
+        None => build_detection(detect_via_walkup(), detect_via_registry()),
+    }
 }
 
 /// Pfad-Schlüssel für Dedup: case-insensitiv + Trailing-Slash entfernt.
@@ -251,6 +294,71 @@ mod tests {
         fs::write(root.join("WoW.exe"), b"stub").unwrap();
         fs::write(root.join("Data").join("base.MPQ"), b"stub").unwrap();
         root
+    }
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn requested_root_from_arg_forms_and_env() {
+        assert_eq!(
+            requested_root(args(&["--wow", "/g/wow"]), None),
+            Some(PathBuf::from("/g/wow"))
+        );
+        assert_eq!(
+            requested_root(args(&["--wow=/g/wow"]), None),
+            Some(PathBuf::from("/g/wow"))
+        );
+        assert_eq!(
+            requested_root(args(&["--other", "--wow", "/a"]), None),
+            Some(PathBuf::from("/a"))
+        );
+        assert_eq!(
+            requested_root(args(&[]), Some("/env".into())),
+            Some(PathBuf::from("/env"))
+        );
+        // Kommandozeile gewinnt über die Umgebung.
+        assert_eq!(
+            requested_root(args(&["--wow", "/arg"]), Some("/env".into())),
+            Some(PathBuf::from("/arg"))
+        );
+    }
+
+    #[test]
+    fn requested_root_ignores_missing_or_empty_values() {
+        assert_eq!(requested_root(args(&[]), None), None);
+        assert_eq!(requested_root(args(&["--wow"]), None), None);
+        assert_eq!(requested_root(args(&["--wow="]), Some(String::new())), None);
+        assert_eq!(requested_root(args(&["--wowx", "/a"]), None), None);
+        // Ein leeres Argument fällt auf die Umgebung zurück.
+        assert_eq!(
+            requested_root(args(&["--wow="]), Some("/env".into())),
+            Some(PathBuf::from("/env"))
+        );
+    }
+
+    #[test]
+    fn detect_requested_valid_root_is_managed() {
+        let root = make_fake_root("requested", true);
+        let other = make_fake_root("requested-other", true);
+        let others = vec![inspect_root(&other, "registry").unwrap()];
+        let d = detect_requested(&root, others);
+        let managed = d.managed.expect("der genannte Root wird verwaltet");
+        assert_eq!(managed.method, "arg");
+        assert_eq!(managed.path, root.to_string_lossy());
+        assert_eq!(d.suggestions.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn detect_requested_invalid_root_manages_nothing() {
+        let root = make_fake_root("requested-invalid", true);
+        fs::remove_file(root.join("WoW.exe")).unwrap();
+        let d = detect_requested(&root, Vec::new());
+        assert!(d.managed.is_none(), "kein stiller Rückfall auf den Walk-up");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
