@@ -590,9 +590,10 @@ mod tests {
 
         fn file(&self, rel: &str, content: &[u8]) -> &Self {
             let path = self.root.join(rel);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).unwrap();
-            }
+            // A path joined below the root always has a parent. Not an `if let`:
+            // newer rustc counts its never-taken else on the closing brace, an
+            // uncovered line for the 100 % gate.
+            fs::create_dir_all(path.parent().expect("a path below the root")).unwrap();
             fs::write(path, content).unwrap();
             self
         }
