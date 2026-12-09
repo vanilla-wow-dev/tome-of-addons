@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/vanilla-wow-dev/tome-of-addons/compare/v0.3.0...v0.4.0) (2026-12-09)
+
+
+### Features
+
+* **tauri:** name the WoW folder explicitly (--wow, TOME_WOW_DIR) ([#17](https://github.com/vanilla-wow-dev/tome-of-addons/issues/17)) ([3f54495](https://github.com/vanilla-wow-dev/tome-of-addons/commit/3f54495c2e764f80e23ea49589f675521656e570))
+
+
+### Bug Fixes
+
+* **release:** bump Cargo.lock and package-lock.json with the version ([#19](https://github.com/vanilla-wow-dev/tome-of-addons/issues/19)) ([7f34469](https://github.com/vanilla-wow-dev/tome-of-addons/commit/7f344699e40ead8063380174f14160230df14d5b))
+
 ## [0.3.0](https://github.com/vanilla-wow-dev/tome-of-addons/compare/v0.2.1...v0.3.0) (2026-08-21)
 
 
