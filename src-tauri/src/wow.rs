@@ -265,7 +265,12 @@ fn detect_requested(dir: &Path, others: Vec<WowRoot>) -> Detection {
 /// Führt die Erkennung aus: explizit verlangter Root oder Walk-up (autoritativ)
 /// + Registry (Vorschläge).
 pub fn detect() -> Detection {
-    match requested_root(std::env::args().skip(1), std::env::var("TOME_WOW_DIR").ok()) {
+    detect_with(std::env::args().skip(1), std::env::var("TOME_WOW_DIR").ok())
+}
+
+/// `detect` mit gegebener Kommandozeile und Umgebung (testbar).
+fn detect_with<I: IntoIterator<Item = String>>(args: I, env: Option<String>) -> Detection {
+    match requested_root(args, env) {
         Some(dir) => detect_requested(&dir, detect_via_registry()),
         None => build_detection(detect_via_walkup(), detect_via_registry()),
     }
@@ -350,6 +355,16 @@ mod tests {
         assert_eq!(d.suggestions.len(), 1);
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn detect_with_named_root_manages_it() {
+        let root = make_fake_root("detect-with", true);
+        let d = detect_with(args(&["--wow", &root.to_string_lossy()]), None);
+        assert_eq!(d.managed.expect("verwaltet").method, "arg");
+        // Ohne Nennung: der Walk-up wie bisher (das Test-Binary liegt in keinem WoW-Ordner).
+        assert!(detect_with(args(&[]), None).managed.is_none());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
